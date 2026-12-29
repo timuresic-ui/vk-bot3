@@ -9,6 +9,7 @@ import vk_api.utils
 import re
 from datetime import datetime, timedelta
 
+BOT_VERSION = "1.3-fix"
 TOKEN = os.getenv("VK_TOKEN", "")              # токен из переменных окружения
 GROUP_ID = int(os.getenv("VK_GROUP_ID", "0"))  # id группы бота — для лонгполла (кнопки)
 
@@ -100,14 +101,14 @@ def log(msg):
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 def send_message(peer_id, text, keyboard=None):
-    params = {
+    kwargs = {
         "peer_id": peer_id,
         "message": text,
         "random_id": vk_api.utils.get_random_id(),
     }
     if keyboard:
-        params["keyboard"] = keyboard
-    vk.method("messages.send", params)
+        kwargs["keyboard"] = keyboard
+    vk.messages.send(**kwargs)
 
 def fire(peer_id, mention_id):
     """Отправляем 'пуньк' с кнопкой и ставим таймер."""
@@ -146,8 +147,7 @@ def find_commander(ordered, trigger_index, fallback_id):
     return fallback_id
 
 def process_messages():
-    """Основная логика: скан бесед, как в стабильной старой версии."""
-    global TIMEOUT_SECONDS
+    """Основная логика: скан бесед, история только по изменённым беседам."""
     data = vk.messages.getConversations(count=200)
     for item in data["items"]:
         conv = item.get("conversation", {})
@@ -436,5 +436,5 @@ if __name__ == "__main__":
     if not TOKEN:
         log("ОШИБКА: не задан VK_TOKEN")
     else:
-        log(f"Бот запущен (скан {SCAN_INTERVAL} сек., кнопки через Long Poll), жду команды 'ваш клан', 'про', 'таймер'/'лог' или 'изменить время N' (сейчас {TIMEOUT_SECONDS} сек.)...")
+        log(f"Бот {BOT_VERSION} запущен (скан {SCAN_INTERVAL} сек., кнопки через Long Poll), жду команды 'ваш клан', 'про', 'таймер'/'лог' или 'изменить время N' (сейчас {TIMEOUT_SECONDS} сек.)...")
         listen()
