@@ -8,8 +8,8 @@ import vk_api.utils
 import re
 from datetime import datetime, timedelta
 
-TOKEN = os.getenv("VK_TOKEN", "")           # токен из переменных окружения
-GROUP_ID = int(os.getenv("VK_GROUP_ID", "0"))  # id группы бота — теперь обязателен!
+TOKEN = os.getenv("VK_TOKEN", "")              # токен из переменных окружения
+GROUP_ID = int(os.getenv("VK_GROUP_ID", "0"))  # id группы бота — обязателен!
 
 PHRASE = r"\bваш\s+клан\b"
 EXACT_PHRASE = r"^\s*про\s*$"               # команда "про" — только точное совпадение
@@ -88,14 +88,12 @@ triggered = set()
 event_seen = set()
 
 def send_message(peer_id, text, keyboard=None):
-    params = {
-        "peer_id": peer_id,
-        "message": text,
-        "random_id": vk_api.utils.get_random_id(),
-    }
-    if keyboard:
-        params["keyboard"] = keyboard
-    vk.method("messages.send", params)
+    vk.messages.send(
+        peer_id=peer_id,
+        message=text,
+        random_id=vk_api.utils.get_random_id(),
+        keyboard=keyboard,
+    )
 
 def fire(peer_id, mention_id):
     """Отправляем 'пуньк' с кнопкой и ставим таймер."""
@@ -141,7 +139,7 @@ def get_mention(msg):
         # «про»: упоминаем самого автора команды
         return from_id
     try:
-        hist = vk.method("messages.getHistory", {"peer_id": peer_id, "count": HIST_COUNT})
+        hist = vk.messages.getHistory(peer_id=peer_id, count=HIST_COUNT)
     except vk_api.exceptions.VkApiError as e:
         print(f"Не удалось получить историю {peer_id}: {e}")
         return from_id
@@ -298,12 +296,12 @@ def check_idle():
 
 # --- Long Poll ---
 class LongPoll:
-    """Ручная обёртка над groups.getLongPollServer: ловим и сообщения, и нажатия кнопок."""
+    """Обёртка над groups.getLongPollServer: ловим и сообщения, и нажатия кнопок."""
     LP_MODE = 2 + 2048   # 2 — все сообщения, 2048 — события message_event (нажатия кнопок)
     VERSION = 3
 
-    def __init__(self, vk, group_id):
-        self.vk = vk
+    def __init__(self, vk_api_obj, group_id):
+        self.vk_api_obj = vk_api_obj
         self.group_id = group_id
         self.server = None
         self.key = None
@@ -311,7 +309,7 @@ class LongPoll:
         self.wait = 25
 
     def get_server(self):
-        data = self.vk.method("groups.getLongPollServer", {"group_id": self.group_id})
+        data = self.vk_api_obj.groups.getLongPollServer(group_id=self.group_id)
         self.server = data["server"]
         self.key = data["key"]
         self.ts = data["ts"]
@@ -375,7 +373,7 @@ def handle_update(update):
         msg = obj.get("message", obj)
         handle_message(msg)
     elif utype == "message_reply":
-        # так приходят ОТРЕДАКТИРОВАННЫЕ сообщения — теперь ловим их сразу,
+        # так приходят ОТРЕДАКТИРОВАННЫЕ сообщения — ловим их сразу,
         # без скана истории и сравнения текстов
         handle_message(obj)
     elif utype == "message_event":
