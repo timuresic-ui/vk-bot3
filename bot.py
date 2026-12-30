@@ -9,7 +9,7 @@ import vk_api.utils
 import re
 from datetime import datetime, timedelta
 
-BOT_VERSION = "1.3-fix"
+BOT_VERSION = "1.4"
 TOKEN = os.getenv("VK_TOKEN", "")              # токен из переменных окружения
 GROUP_ID = int(os.getenv("VK_GROUP_ID", "0"))  # id группы бота — для лонгполла (кнопки)
 
@@ -251,7 +251,7 @@ def change_time(peer_id, seconds):
         log(f"Не удалось отправить подтверждение в {peer_id}: {e}")
 
 def answer_timer(peer_id):
-    """Отвечаем, сколько осталось до ближайшего таймера в этом чате."""
+    """Отвечаем списком всех таймеров в этом чате: у кого и сколько осталось."""
     now = datetime.now()
     with state_lock:
         chat_timers = [t for t in pending_replies if t[0] == peer_id]
@@ -262,12 +262,16 @@ def answer_timer(peer_id):
         except Exception as e:
             log(f"Не удалось отправить ответ на 'лог' в {peer_id}: {e}")
         return
-    nearest = min(chat_timers, key=lambda t: t[2])
-    left = (nearest[2] - now).total_seconds()
-    text = f"До ответа осталось {format_remaining(left)}"
+    # сортируем по времени срабатывания: кто раньше, тот в списке первым
+    chat_timers.sort(key=lambda t: t[2])
+    lines = []
+    for i, t in enumerate(chat_timers, 1):
+        left = (t[2] - now).total_seconds()
+        lines.append(f"{i}. [id{t[1]}|Кто-то] — осталось {format_remaining(left)}")
+    text = "Активные таймеры:\n" + "\n".join(lines)
     try:
         send_message(peer_id, text)
-        log(f"Ответил на 'лог' в {peer_id}: осталось {format_remaining(left)}")
+        log(f"Ответил на 'лог' в {peer_id}: таймеров в списке {len(chat_timers)}")
     except Exception as e:
         log(f"Не удалось отправить ответ на 'лог' в {peer_id}: {e}")
 
