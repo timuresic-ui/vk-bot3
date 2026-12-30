@@ -9,7 +9,7 @@ import vk_api.utils
 import re
 from datetime import datetime, timedelta
 
-BOT_VERSION = "1.4"
+BOT_VERSION = "1.5"
 TOKEN = os.getenv("VK_TOKEN", "")              # токен из переменных окружения
 GROUP_ID = int(os.getenv("VK_GROUP_ID", "0"))  # id группы бота — для лонгполла (кнопки)
 
@@ -81,7 +81,7 @@ TIMEOUT_SECONDS = load_timeout()    # 6 минут 50 секунд, пока н�
 vk_session = vk_api.VkApi(token=TOKEN)
 vk = vk_session.get_api()
 
-# каждый таймер: [peer_id, mention_id, send_time, предупреждение отправлено?]
+# каждый таймер: [peer_id, mention_id, send_time, предупреждение отправлено?, причина]
 pending_replies = []
 last_trigger = None                 # (время последней команды, чат команды)
 
@@ -110,8 +110,8 @@ def send_message(peer_id, text, keyboard=None):
         kwargs["keyboard"] = keyboard
     vk.messages.send(**kwargs)
 
-def fire(peer_id, mention_id):
-    """Отправляем 'пуньк' с кнопкой и ставим таймер."""
+def fire(peer_id, mention_id, reason="атака"):
+    """Отправляем 'пуньк' с кнопкой и ставим таймер. reason — что запустило."""
     global last_trigger
     try:
         send_message(peer_id, PING_TEXT, keyboard=LOG_KEYBOARD)
@@ -120,9 +120,9 @@ def fire(peer_id, mention_id):
         log(f"Не удалось отправить '{PING_TEXT}' в {peer_id}: {e}")
     send_time = datetime.now() + timedelta(seconds=TIMEOUT_SECONDS)
     with state_lock:
-        pending_replies.append([peer_id, mention_id, send_time, False])
+        pending_replies.append([peer_id, mention_id, send_time, False, reason])
     last_trigger = (datetime.now(), peer_id)
-    log(f"Триггер найден в чате {peer_id}. Упомяну id{mention_id}. Ответ отправлю в {send_time.strftime('%H:%M:%S')} ({TIMEOUT_SECONDS} сек.)")
+    log(f"Триггер найден в чате {peer_id}. Упомяну id{mention_id}. Причина: {reason}. Ответ отправлю в {send_time.strftime('%H:%M:%S')} ({TIMEOUT_SECONDS} сек.)")
 
 def format_remaining(seconds_left):
     m, s = divmod(max(0, int(seconds_left)), 60)
@@ -190,6 +190,7 @@ def process_messages():
                         if exact_trigger.match(text):
                             # «про»: упоминаем самого автора команды
                             mention_id = from_id
+                            fire(peer_id, mention_id, reason="вручную")
                         elif GORILLA_MARK in text.lower():
                             # Gorilla отвечает на команду атаки — ищем, кто команду подал
                             mention_id = None
@@ -201,12 +202,13 @@ def process_messages():
                             if mention_id is None:
                                 mention_id = find_commander(ordered, idx, from_id)
                                 log(f"Заказчик найден по истории: id{mention_id}")
+                            fire(peer_id, mention_id, reason="атака")
                         else:
                             # обычный случай: автор предыдущего сообщения
                             mention_id = prev_from_id if prev_from_id is not None else from_id
                             if prev_from_id is None:
                                 log(f"Предыдущее сообщение не найдено — упоминаю автора триггера id{from_id}")
-                        fire(peer_id, mention_id)
+                            fire(peer_id, mention_id, reason="атака")
                 elif timer_trigger.match(text) or log_trigger.match(text):
                     if not first_scan:
                         triggered.add((peer_id, mid))
@@ -251,7 +253,7 @@ def change_time(peer_id, seconds):
         log(f"Не удалось отправить подтверждение в {peer_id}: {e}")
 
 def answer_timer(peer_id):
-    """Отвечаем списком всех таймеров в этом чате: у кого и сколько осталось."""
+    """Отвечаем списком всех таймеров в этом чате: причина, у кого и сколько осталось."""
     now = datetime.now()
     with state_lock:
         chat_timers = [t for t in pending_replies if t[0] == peer_id]
@@ -267,7 +269,7 @@ def answer_timer(peer_id):
     lines = []
     for i, t in enumerate(chat_timers, 1):
         left = (t[2] - now).total_seconds()
-        lines.append(f"{i}. [id{t[1]}|Кто-то] — осталось {format_remaining(left)}")
+        lines.append(f"{i}. {t[4]} — [id{t[1]}|Кто-то] — осталось {format_remaining(left)}")
     text = "Активные таймеры:\n" + "\n".join(lines)
     try:
         send_message(peer_id, text)
